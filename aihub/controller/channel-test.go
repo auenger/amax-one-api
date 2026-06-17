@@ -17,6 +17,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/yzw/aihub/common"
 	"github.com/yzw/aihub/common/config"
 	"github.com/yzw/aihub/common/ctxkey"
 	"github.com/yzw/aihub/common/helper"
@@ -28,7 +29,7 @@ import (
 	"github.com/yzw/aihub/relay"
 	"github.com/yzw/aihub/relay/adaptor/openai"
 	"github.com/yzw/aihub/relay/channeltype"
-	"github.com/yzw/aihub/relay/controller"
+	relaycontroller "github.com/yzw/aihub/relay/controller"
 	"github.com/yzw/aihub/relay/meta"
 	relaymodel "github.com/yzw/aihub/relay/model"
 	"github.com/yzw/aihub/relay/relaymode"
@@ -136,7 +137,7 @@ func testChannel(ctx context.Context, channel *model.Channel, request *relaymode
 		return "", err, nil
 	}
 	if resp != nil && resp.StatusCode != http.StatusOK {
-		err := controller.RelayErrorHandler(resp)
+		err := relaycontroller.RelayErrorHandler(resp)
 		errorMessage := err.Error.Message
 		if errorMessage != "" {
 			errorMessage = ", error message: " + errorMessage
@@ -302,4 +303,188 @@ func AutomaticallyTestChannels(frequency int) {
 		_ = testChannels(ctx, false, "all")
 		logger.SysLog("channel test finished")
 	}
+}
+
+// TestChannelChat 是用于"渠道测试 Playground"的流式 / 非流式聊天端点。
+//
+// 它接收标准 OpenAI Chat 请求 {model, messages, stream}，强制路由到指定渠道（绕过 distributor 的
+// group/model 选择和正式 quota 扣减），调用渠道 adaptor 后把上游响应（SSE 或 JSON）直接透传给客户端。
+// 仅记录一条测试日志（不写入正式 Log，不计入用户配额）。
+func TestChannelChat(c *gin.Context) {
+	ctx := c.Request.Context()
+	startTime := time.Now()
+
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		c.JSON(http.StatusOK, gin.H{
+			"success": false,
+			"message": "无效的渠道 ID: " + err.Error(),
+		})
+		return
+	}
+	channel, err := model.GetChannelById(id, true)
+	if err != nil {
+		c.JSON(http.StatusOK, gin.H{
+			"success": false,
+			"message": "渠道不存在: " + err.Error(),
+		})
+		return
+	}
+	if channel.Status != model.ChannelStatusEnabled {
+		c.JSON(http.StatusOK, gin.H{
+			"success": false,
+			"message": fmt.Sprintf("渠道 %s 已被禁用", channel.Name),
+		})
+		return
+	}
+
+	// 解析请求体
+	var req relaymodel.GeneralOpenAIRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusOK, gin.H{
+			"success": false,
+			"message": "解析请求体失败: " + err.Error(),
+		})
+		return
+	}
+	if len(req.Messages) == 0 {
+		req.Messages = []relaymodel.Message{{Role: "user", Content: config.TestPrompt}}
+	}
+
+	// model 回退：若请求 model 不在渠道支持列表，取第一个支持模型（复用 testChannel 逻辑）
+	modelName := req.Model
+	modelMap := channel.GetModelMapping()
+	if modelName == "" || !strings.Contains(channel.Models, modelName) {
+		modelNames := strings.Split(channel.Models, ",")
+		if len(modelNames) > 0 {
+			modelName = strings.TrimSpace(modelNames[0])
+		}
+	}
+	mappedModel := modelName
+	if modelMap != nil && modelMap[modelName] != "" {
+		mappedModel = modelMap[modelName]
+	}
+	req.Model = mappedModel
+
+	// 重建 Request：用真实的 /v1/chat/completions 路径，让 meta.Mode 解析为 ChatCompletions，
+	// 同时让 adaptor 可以拿到 c.Request.Body 进行 ConvertRequest / DoRequest。
+	jsonBody, err := json.Marshal(&req)
+	if err != nil {
+		c.JSON(http.StatusOK, gin.H{
+			"success": false,
+			"message": "marshal request 失败: " + err.Error(),
+		})
+		return
+	}
+	c.Request.URL = &url.URL{Path: "/v1/chat/completions"}
+	c.Request.Body = io.NopCloser(bytes.NewBuffer(jsonBody))
+	c.Request.Header.Set("Content-Type", "application/json")
+	c.Set(ctxkey.KeyRequestBody, jsonBody)
+
+	// 强制指定渠道（不走 distributor）：写入 SpecificChannelId 与渠道上下文键
+	c.Set(ctxkey.SpecificChannelId, strconv.Itoa(channel.Id))
+	middleware.SetupContextForSelectedChannel(c, channel, mappedModel)
+	c.Set(ctxkey.OriginalModel, mappedModel)
+	c.Set(ctxkey.RequestModel, mappedModel)
+
+	relayMeta := meta.GetByContext(c)
+	relayMeta.IsStream = req.Stream
+	relayMeta.OriginModelName = req.Model
+	relayMeta.ActualModelName = mappedModel
+
+	apiType := channeltype.ToAPIType(channel.Type)
+	adaptor := relay.GetAdaptor(apiType)
+	if adaptor == nil {
+		writeTestFailure(c, channel, mappedModel, startTime, fmt.Errorf("invalid api type: %d, adaptor is nil", apiType), req.Stream)
+		return
+	}
+	adaptor.Init(relayMeta)
+
+	// 让 adaptor 转换请求（不同 channel 可能要把 OpenAI 格式转成自家协议）
+	convertedRequest, err := adaptor.ConvertRequest(c, relaymode.ChatCompletions, &req)
+	if err != nil {
+		writeTestFailure(c, channel, mappedModel, startTime, fmt.Errorf("convert request 失败: %s", err.Error()), req.Stream)
+		return
+	}
+	convertedJSON, err := json.Marshal(convertedRequest)
+	if err != nil {
+		writeTestFailure(c, channel, mappedModel, startTime, fmt.Errorf("marshal converted request 失败: %s", err.Error()), req.Stream)
+		return
+	}
+
+	// 流式请求需要在 DoResponse 之前设置 SSE Header
+	if req.Stream {
+		common.SetEventStreamHeaders(c)
+	}
+
+	resp, err := adaptor.DoRequest(c, relayMeta, bytes.NewBuffer(convertedJSON))
+	if err != nil {
+		writeTestFailure(c, channel, mappedModel, startTime, fmt.Errorf("请求上游失败: %s", err.Error()), req.Stream)
+		return
+	}
+
+	// 上游错误透传：直接读取 body 写回（保持原 status code 与 body）
+	if resp != nil && resp.StatusCode != http.StatusOK {
+		bizErr := relaycontroller.RelayErrorHandler(resp)
+		errMsg := bizErr.Error.Message
+		go model.RecordTestLog(ctx, &model.Log{
+			ChannelId:   channel.Id,
+			ModelName:   mappedModel,
+			Content:     fmt.Sprintf("渠道 %s 流式测试失败（上游 %d）：%s", channel.Name, resp.StatusCode, errMsg),
+			ElapsedTime: helper.CalcElapsedTime(startTime),
+		})
+		if req.Stream {
+			// SSE Header 已发送，把错误用 data 帧透出，便于前端展示
+			payload, _ := json.Marshal(gin.H{"error": bizErr.Error})
+			_, _ = c.Writer.Write([]byte("data: " + string(payload) + "\n\n"))
+			c.Writer.Flush()
+		} else {
+			c.JSON(bizErr.StatusCode, gin.H{"error": bizErr.Error})
+		}
+		return
+	}
+
+	// 由 adaptor 处理响应（流式自动 SSE 透传到 c.Writer；非流式写 JSON 到 c.Writer）
+	_, respErr := adaptor.DoResponse(c, resp, relayMeta)
+	if respErr != nil {
+		errMsg := respErr.Error.Message
+		go model.RecordTestLog(ctx, &model.Log{
+			ChannelId:   channel.Id,
+			ModelName:   mappedModel,
+			Content:     fmt.Sprintf("渠道 %s 流式测试失败：%s", channel.Name, errMsg),
+			ElapsedTime: helper.CalcElapsedTime(startTime),
+		})
+		// 流式场景 SSE Header 已发送，不能再 JSON 响应；非流式可以
+		if !req.Stream {
+			c.JSON(respErr.StatusCode, gin.H{"error": respErr.Error})
+		}
+		return
+	}
+
+	go model.RecordTestLog(ctx, &model.Log{
+		ChannelId:   channel.Id,
+		ModelName:   mappedModel,
+		Content:     fmt.Sprintf("渠道 %s 测试成功（stream=%v）", channel.Name, req.Stream),
+		ElapsedTime: helper.CalcElapsedTime(startTime),
+	})
+}
+
+func writeTestFailure(c *gin.Context, channel *model.Channel, modelName string, startTime time.Time, err error, isStream bool) {
+	go model.RecordTestLog(c.Request.Context(), &model.Log{
+		ChannelId:   channel.Id,
+		ModelName:   modelName,
+		Content:     fmt.Sprintf("渠道 %s 测试失败：%s", channel.Name, err.Error()),
+		ElapsedTime: helper.CalcElapsedTime(startTime),
+	})
+	if isStream && c.Writer.Written() {
+		// 已发出 SSE Header，错误以 data 帧透出
+		payload, _ := json.Marshal(gin.H{"error": gin.H{"message": err.Error(), "type": "channel_test_error"}})
+		_, _ = c.Writer.Write([]byte("data: " + string(payload) + "\n\n"))
+		c.Writer.Flush()
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"success": false,
+		"message": err.Error(),
+	})
 }
