@@ -1,8 +1,34 @@
 meta:
-  last_updated: '2026-06-02'
+  last_updated: '2026-06-17'
   version: 1
-  total_completed: 59
+  total_completed: 60
 records:
+  - id: feat-channel-test-stream-api
+    name: 渠道流式测试端点
+    completed: '2026-06-17'
+    tag: feat-channel-test-stream-api-20260617
+    merge_commit: 8cdb30b
+    merged_to: main
+    branch_deleted: true
+    branch_name: feature/channel-test-stream-api
+    worktree_deleted: true
+    worktree_path: ../aihub-channel-test-stream-api
+    keywords: [channel-test, stream, sse, playground, test-chat, adaptor, specific-channel-id, test-log, relay, admin-auth]
+    category: backend
+    value_points: 1
+    related_features: [feat-channel-test-playground, feat-channel-test-playground-ui, feat-user-channel-select, feat-error-passthrough]
+    conflicts:
+      had_conflict: false
+      conflict_files: []
+    verification:
+      status: passed
+      scenarios_total: 5
+      scenarios_passed: 5
+    stats:
+      started: '2026-06-17'
+      duration: same-day
+      commits: 1
+      files_changed: 2
   - id: feat-mcp-pages-enhance
     name: MCP 页面增强（工具列表 + 调用明细 + 配置页优化）
     completed: '2026-06-02'
