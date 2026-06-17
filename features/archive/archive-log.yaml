@@ -1,8 +1,37 @@
 meta:
   last_updated: '2026-06-17'
   version: 1
-  total_completed: 60
+  total_completed: 61
 records:
+  - id: feat-channel-test-playground-ui
+    name: 渠道测试对话窗（Playground）前端
+    completed: '2026-06-17'
+    tag: feat-channel-test-playground-ui-20260617
+    merge_commit: 8b53099
+    merged_to: main
+    branch_deleted: true
+    branch_name: feature/channel-test-playground-ui
+    worktree_deleted: true
+    worktree_path: ../aihub-channel-test-playground-ui
+    keywords: [channel-test, playground, dialog, sse, stream, fetch-getreader, model-select, abort-controller, tabler-icons, mui5]
+    category: frontend
+    value_points: 2
+    related_features: [feat-channel-test-playground, feat-channel-test-stream-api, feat-health-status-ui, feat-provider-quota-ui]
+    conflicts:
+      had_conflict: true
+      conflict_files: [features/active-feat-channel-test-playground-ui/spec.md]
+      resolution: rename/delete 冲突（main 删除 pending、feature 重命名为 active），保留 feature 的 active 版本
+      resolved_at: '2026-06-17'
+      re_verified: true
+    verification:
+      status: passed
+      scenarios_total: 5
+      scenarios_passed: 5
+    stats:
+      started: '2026-06-17'
+      duration: same-day
+      commits: 2
+      files_changed: 2
   - id: feat-channel-test-stream-api
     name: 渠道流式测试端点
     completed: '2026-06-17'
