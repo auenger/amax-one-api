@@ -19,6 +19,7 @@ import {
   DialogTitle,
   Tooltip,
   Button,
+  Box,
 } from "@mui/material";
 
 import Label from "ui-component/Label";
@@ -28,8 +29,9 @@ import ResponseTimeLabel from "./ResponseTimeLabel";
 import GroupLabel from "./GroupLabel";
 import NameLabel from "./NameLabel";
 import ChannelQuotaCell from "./ChannelQuotaCell";
+import ChannelTestPlayground from "./ChannelTestPlayground";
 
-import { IconDotsVertical, IconEdit, IconTrash } from "@tabler/icons-react";
+import { IconDotsVertical, IconEdit, IconTrash, IconBolt } from "@tabler/icons-react";
 
 // Health status display configuration
 const HEALTH_STATUS_MAP = {
@@ -47,6 +49,7 @@ export default function ChannelTableRow({
 }) {
   const [open, setOpen] = useState(null);
   const [openDelete, setOpenDelete] = useState(false);
+  const [openPlayground, setOpenPlayground] = useState(false);
   const [statusSwitch, setStatusSwitch] = useState(item.status);
   const [priorityValve, setPriority] = useState(item.priority);
   const [responseTimeData, setResponseTimeData] = useState({
@@ -70,6 +73,15 @@ export default function ChannelTableRow({
 
   const handleCloseMenu = () => {
     setOpen(null);
+  };
+
+  const handleOpenPlayground = () => {
+    handleCloseMenu();
+    setOpenPlayground(true);
+  };
+
+  const handleClosePlayground = () => {
+    setOpenPlayground(false);
   };
 
   const handleStatus = async () => {
@@ -194,11 +206,22 @@ export default function ChannelTableRow({
         </TableCell>
 
         <TableCell>
-          <ResponseTimeLabel
-            test_time={responseTimeData.test_time}
-            response_time={responseTimeData.response_time}
-            handle_action={handleResponseTime}
-          />
+          <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
+            <ResponseTimeLabel
+              test_time={responseTimeData.test_time}
+              response_time={responseTimeData.response_time}
+              handle_action={handleResponseTime}
+            />
+            <Tooltip title="打开测试对话窗" placement="top">
+              <IconButton
+                size="small"
+                onClick={handleOpenPlayground}
+                sx={{ color: "rgb(99, 115, 129)" }}
+              >
+                <IconBolt size={16} />
+              </IconButton>
+            </Tooltip>
+          </Box>
         </TableCell>
         <TableCell>{renderNumber(item.used_quota)}</TableCell>
         <TableCell>
@@ -256,6 +279,10 @@ export default function ChannelTableRow({
           <IconEdit style={{ marginRight: "16px" }} />
           编辑
         </MenuItem>
+        <MenuItem onClick={handleOpenPlayground}>
+          <IconBolt style={{ marginRight: "16px" }} />
+          测试
+        </MenuItem>
         <MenuItem onClick={handleDeleteOpen} sx={{ color: "error.main" }}>
           <IconTrash style={{ marginRight: "16px" }} />
           删除
@@ -274,6 +301,12 @@ export default function ChannelTableRow({
           </Button>
         </DialogActions>
       </Dialog>
+
+      <ChannelTestPlayground
+        open={openPlayground}
+        onClose={handleClosePlayground}
+        channel={item}
+      />
     </>
   );
 }
