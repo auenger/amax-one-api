@@ -99,6 +99,40 @@
 ### 6. 总耗时保护
 - 同渠道退避 N 次 + 换渠道 RETRY_TIMES 次 的最坏总耗时需有上限，超过则停止重试返回最后错误，避免用户长时间空等
 
+### 7. 实现说明 / 关键决策（2026-06-22 实现时细化）
+
+**新增文件**
+- `aihub/common/backoff/backoff.go` — `Delay(attempt, base, max, jitter)` 纯函数（零依赖，可单测）+ `MaxTotal` 预算估算
+- `aihub/common/backoff/backoff_test.go` / `aihub/controller/same_channel_retry_test.go` — 单测
+
+**改造文件**
+- `aihub/controller/relay.go` — 新增 `shouldSameChannelRetry` + `relayWithSameChannelRetry`；`Relay()` 首次执行与换渠道循环改用 `relayWithSameChannelRetry`
+- `aihub/common/config/config.go` — 6 个 `RetryBackoff*` 全局变量
+- `aihub/model/option.go` — OptionMap 注册 + 解析
+
+**关键决策**
+1. **Streaming 边界用 `c.Writer.Written()`**：未改 38 个 adaptor，复用 gin 内建状态判断 response 是否已开始提交。项目 `controller/channel-test.go` 已用同款判断（`isStream && c.Writer.Written()`）。一旦 adaptor 调用 `WriteHeader`/写 body（流式首 chunk 或非流式错误响应），`Written()` 为 true，同渠道退避与换渠道均不再重试，避免破坏客户端已收到的部分响应。
+2. **同渠道退避类错误**：429（限流窗口会恢复）、408/503/504（超时/临时不可用）→ 原渠道退避；500/502 等 5xx → 换渠道；400/2xx → 不重试（沿用 `shouldRetry`）。
+3. **两级叠加**：`relayWithSameChannelRetry` 是「同渠道退避」层；耗尽后 `Relay()` 的 `RETRY_TIMES` 循环换渠道，新渠道再次进入 `relayWithSameChannelRetry`，形成 spec 重试模型图的完整链路。
+4. **配置项 6 个**（spec 表 5 项 + `RetryBackoffTotalLimit`）：总耗时上限对应 Scenario 8，运维可调。
+5. **退避可取消**：`select { case <-ctx.Done(): ...; case <-time.After(delay): }`，客户端断连立即终止，不浪费上游配额（Scenario 7）。
+6. **不破坏既有逻辑**：换渠道循环的 `CacheGetRandomSatisfiedChannel` / `ShouldFailover` 健康过滤 / `lastFailedChannelId` 跳过 / 亲和映射记录全部保留；同渠道退避是其内的叠加子循环。
+
+### 配置项（默认值与调优建议）
+
+| Key | 默认 | 调优建议 |
+|-----|------|---------|
+| `RetryBackoffEnabled` | true | 上游不稳定时开启；调试可关以回退原「立即换渠道」行为 |
+| `RetryBackoffTimes` | 3 | 同渠道退避次数；上游限流窗口长可增大，但会增加单请求延迟 |
+| `RetryBackoffBaseDelay` | 1 (s) | 初始退避；上游恢复快可减小 |
+| `RetryBackoffMaxDelay` | 30 (s) | 单次退避上限 |
+| `RetryBackoffJitter` | 0.3 | 抖动比例 0-1，避免重试风暴 |
+| `RetryBackoffTotalLimit` | 120 (s) | 单请求同渠道退避总预算，防止长时间空等 |
+
+### 重试日志字段
+`same-channel backoff: channel #{id} retry {attempt}/{times} after {delay} (last status={code}: {msg})`
+成功：`... succeeded on attempt {n}/{times}`；终止：`client disconnected` / `budget {x} exhausted` / `error changed to status={code}` / `response started writing`。
+
 ## Acceptance Criteria (Gherkin)
 
 ### User Story

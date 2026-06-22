@@ -76,6 +76,12 @@ func InitOptionMap() {
 	config.OptionMap["ChatLink"] = config.ChatLink
 	config.OptionMap["QuotaPerUnit"] = strconv.FormatFloat(config.QuotaPerUnit, 'f', -1, 64)
 	config.OptionMap["RetryTimes"] = strconv.Itoa(config.RetryTimes)
+	config.OptionMap["RetryBackoffEnabled"] = strconv.FormatBool(config.RetryBackoffEnabled)
+	config.OptionMap["RetryBackoffTimes"] = strconv.Itoa(config.RetryBackoffTimes)
+	config.OptionMap["RetryBackoffBaseDelay"] = strconv.Itoa(config.RetryBackoffBaseDelay)
+	config.OptionMap["RetryBackoffMaxDelay"] = strconv.Itoa(config.RetryBackoffMaxDelay)
+	config.OptionMap["RetryBackoffJitter"] = strconv.FormatFloat(config.RetryBackoffJitter, 'f', -1, 64)
+	config.OptionMap["RetryBackoffTotalLimit"] = strconv.Itoa(config.RetryBackoffTotalLimit)
 	config.OptionMap["Theme"] = config.Theme
 	config.OptionMap["FallbackEnabled"] = strconv.FormatBool(config.FallbackEnabled)
 	config.OptionMap["FallbackChannelId"] = strconv.FormatInt(config.FallbackChannelId, 10)
@@ -235,6 +241,18 @@ func updateOptionMap(key string, value string) (err error) {
 		config.PreConsumedQuota, _ = strconv.ParseInt(value, 10, 64)
 	case "RetryTimes":
 		config.RetryTimes, _ = strconv.Atoi(value)
+	case "RetryBackoffEnabled":
+		config.RetryBackoffEnabled, _ = strconv.ParseBool(value)
+	case "RetryBackoffTimes":
+		config.RetryBackoffTimes, _ = strconv.Atoi(value)
+	case "RetryBackoffBaseDelay":
+		config.RetryBackoffBaseDelay, _ = strconv.Atoi(value)
+	case "RetryBackoffMaxDelay":
+		config.RetryBackoffMaxDelay, _ = strconv.Atoi(value)
+	case "RetryBackoffJitter":
+		config.RetryBackoffJitter, _ = strconv.ParseFloat(value, 64)
+	case "RetryBackoffTotalLimit":
+		config.RetryBackoffTotalLimit, _ = strconv.Atoi(value)
 	case "ModelRatio":
 		err = billingratio.UpdateModelRatioByJSONString(value)
 	case "GroupRatio":
