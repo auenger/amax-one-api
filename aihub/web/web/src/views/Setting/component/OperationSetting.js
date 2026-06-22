@@ -37,6 +37,12 @@ const OperationSetting = () => {
     ApproximateTokenEnabled: "",
     RetryTimes: 0,
     DailyRequestLimit: 0,
+    RetryBackoffEnabled: "",
+    RetryBackoffTimes: 3,
+    RetryBackoffBaseDelay: 1,
+    RetryBackoffMaxDelay: 30,
+    RetryBackoffJitter: 0.3,
+    RetryBackoffTotalLimit: 120,
   });
   const [originInputs, setOriginInputs] = useState({});
   let [loading, setLoading] = useState(false);
@@ -147,6 +153,23 @@ const OperationSetting = () => {
       case "daily_limit":
         if (originInputs["DailyRequestLimit"] !== inputs.DailyRequestLimit) {
           await updateOption("DailyRequestLimit", inputs.DailyRequestLimit);
+        }
+        break;
+      case "backoff":
+        if (originInputs["RetryBackoffTimes"] !== inputs.RetryBackoffTimes) {
+          await updateOption("RetryBackoffTimes", inputs.RetryBackoffTimes);
+        }
+        if (originInputs["RetryBackoffBaseDelay"] !== inputs.RetryBackoffBaseDelay) {
+          await updateOption("RetryBackoffBaseDelay", inputs.RetryBackoffBaseDelay);
+        }
+        if (originInputs["RetryBackoffMaxDelay"] !== inputs.RetryBackoffMaxDelay) {
+          await updateOption("RetryBackoffMaxDelay", inputs.RetryBackoffMaxDelay);
+        }
+        if (originInputs["RetryBackoffJitter"] !== inputs.RetryBackoffJitter) {
+          await updateOption("RetryBackoffJitter", inputs.RetryBackoffJitter);
+        }
+        if (originInputs["RetryBackoffTotalLimit"] !== inputs.RetryBackoffTotalLimit) {
+          await updateOption("RetryBackoffTotalLimit", inputs.RetryBackoffTotalLimit);
         }
         break;
     }
@@ -434,6 +457,109 @@ const OperationSetting = () => {
             }}
           >
             保存每日限额设置
+          </Button>
+        </Stack>
+      </SubCard>
+      <SubCard title="同渠道退避重试">
+        <Stack justifyContent="flex-start" alignItems="flex-start" spacing={2}>
+          <FormControlLabel
+            sx={{ marginLeft: "0px" }}
+            label="启用同渠道退避重试（429/超时先在原渠道指数退避重试，耗尽再换渠道）"
+            control={
+              <Checkbox
+                checked={inputs.RetryBackoffEnabled === "true"}
+                onChange={handleInputChange}
+                name="RetryBackoffEnabled"
+              />
+            }
+          />
+          <Stack
+            direction={{ sm: "column", md: "row" }}
+            spacing={{ xs: 3, sm: 2, md: 4 }}
+          >
+            <FormControl fullWidth>
+              <InputLabel htmlFor="RetryBackoffTimes">退避重试次数</InputLabel>
+              <OutlinedInput
+                id="RetryBackoffTimes"
+                name="RetryBackoffTimes"
+                type="number"
+                value={inputs.RetryBackoffTimes}
+                onChange={handleInputChange}
+                label="退避重试次数"
+                placeholder="同渠道退避重试次数，例如 3"
+                disabled={loading}
+              />
+            </FormControl>
+            <FormControl fullWidth>
+              <InputLabel htmlFor="RetryBackoffBaseDelay">
+                初始退避延迟（秒）
+              </InputLabel>
+              <OutlinedInput
+                id="RetryBackoffBaseDelay"
+                name="RetryBackoffBaseDelay"
+                type="number"
+                value={inputs.RetryBackoffBaseDelay}
+                onChange={handleInputChange}
+                label="初始退避延迟（秒）"
+                placeholder="例如 1"
+                disabled={loading}
+              />
+            </FormControl>
+            <FormControl fullWidth>
+              <InputLabel htmlFor="RetryBackoffMaxDelay">单次最大延迟（秒）</InputLabel>
+              <OutlinedInput
+                id="RetryBackoffMaxDelay"
+                name="RetryBackoffMaxDelay"
+                type="number"
+                value={inputs.RetryBackoffMaxDelay}
+                onChange={handleInputChange}
+                label="单次最大延迟（秒）"
+                placeholder="例如 30"
+                disabled={loading}
+              />
+            </FormControl>
+          </Stack>
+          <Stack
+            direction={{ sm: "column", md: "row" }}
+            spacing={{ xs: 3, sm: 2, md: 4 }}
+          >
+            <FormControl fullWidth>
+              <InputLabel htmlFor="RetryBackoffJitter">抖动比例（0-1）</InputLabel>
+              <OutlinedInput
+                id="RetryBackoffJitter"
+                name="RetryBackoffJitter"
+                type="number"
+                inputProps={{ step: 0.1, min: 0, max: 1 }}
+                value={inputs.RetryBackoffJitter}
+                onChange={handleInputChange}
+                label="抖动比例（0-1）"
+                placeholder="例如 0.3，避免重试风暴"
+                disabled={loading}
+              />
+            </FormControl>
+            <FormControl fullWidth>
+              <InputLabel htmlFor="RetryBackoffTotalLimit">
+                总耗时上限（秒）
+              </InputLabel>
+              <OutlinedInput
+                id="RetryBackoffTotalLimit"
+                name="RetryBackoffTotalLimit"
+                type="number"
+                value={inputs.RetryBackoffTotalLimit}
+                onChange={handleInputChange}
+                label="总耗时上限（秒）"
+                placeholder="单请求同渠道退避总预算，例如 120"
+                disabled={loading}
+              />
+            </FormControl>
+          </Stack>
+          <Button
+            variant="contained"
+            onClick={() => {
+              submitConfig("backoff").then();
+            }}
+          >
+            保存退避重试设置
           </Button>
         </Stack>
       </SubCard>
