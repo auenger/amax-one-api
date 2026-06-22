@@ -17,14 +17,14 @@ import (
 )
 
 const (
-	AffinityHeader              = "X-Conversation-Id"
-	AffinityQueryParam          = "conversation_id"
-	AffinityRedisKeyPrefix      = "affinity:"
-	DefaultAffinityTTLOneHour   = 3600
-	SessionFallbackHeader       = "X-Claude-Code-Session-Id"
-	AffinitySessionKeyPrefix    = "affinity:session:"
-	DefaultAffinityFallbackTTL  = 1800
-	FallbackAffinityKeyPrefix   = "fallback-affinity:"
+	AffinityHeader                   = "X-Conversation-Id"
+	AffinityQueryParam               = "conversation_id"
+	AffinityRedisKeyPrefix           = "affinity:"
+	DefaultAffinityTTLOneHour        = 3600
+	SessionFallbackHeader            = "X-Claude-Code-Session-Id"
+	AffinitySessionKeyPrefix         = "affinity:session:"
+	DefaultAffinityFallbackTTL       = 1800
+	FallbackAffinityKeyPrefix        = "fallback-affinity:"
 	FallbackAffinitySessionKeyPrefix = "fallback-affinity:session:"
 )
 
@@ -215,16 +215,12 @@ func lookupAffinityMapping(c *gin.Context, keyPrefix, affinityId string) {
 
 	if common.RedisEnabled {
 		healthStatus := monitor.GetChannelHealthStatus(channelId)
-		if healthStatus == monitor.HealthStatusUnhealthy {
+		if healthStatus == monitor.HealthStatusUnhealthy || healthStatus == monitor.HealthStatusDegraded {
 			_ = common.RedisDel(keyPrefix + affinityId)
-			logger.Infof(ctx, "affinity: channel %d is unhealthy for %s%s, clearing mapping and will re-route",
-				channelId, keyPrefix, affinityId)
+			logger.Infof(ctx, "affinity: channel %d is %s for %s%s, clearing mapping and will re-route",
+				channelId, healthStatus, keyPrefix, affinityId)
 			c.Next()
 			return
-		}
-		if healthStatus == monitor.HealthStatusDegraded {
-			logger.Infof(ctx, "affinity: channel %d is degraded for %s%s, using with caution",
-				channelId, keyPrefix, affinityId)
 		}
 	}
 

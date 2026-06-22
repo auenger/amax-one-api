@@ -12,8 +12,8 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/yzw/aihub/common"
 	"github.com/yzw/aihub/common/config"
-	"github.com/yzw/aihub/common/helper"
 	"github.com/yzw/aihub/common/ctxkey"
+	"github.com/yzw/aihub/common/helper"
 	"github.com/yzw/aihub/common/logger"
 	"github.com/yzw/aihub/common/random"
 	"github.com/yzw/aihub/common/render"
@@ -51,6 +51,15 @@ func (w *claudeResponseWriter) Header() http.Header {
 
 func (w *claudeResponseWriter) Flush() {}
 
+// Written reports whether any response bytes have been captured into the buffer.
+// relayWithSameChannelRetry checks this to decide whether a retry is still safe:
+// once upstream output has been buffered we cannot retry without corrupting the
+// response. The real gin writer is never written (Write is redirected to body),
+// so we override the embedded Written() with buffer-aware semantics.
+func (w *claudeResponseWriter) Written() bool {
+	return w.body.Len() > 0
+}
+
 // claudeStreamBuffer buffers streaming OpenAI SSE events for deferred Claude format conversion.
 type claudeStreamBuffer struct {
 	gin.ResponseWriter
@@ -77,6 +86,12 @@ func (b *claudeStreamBuffer) Header() http.Header {
 }
 
 func (b *claudeStreamBuffer) Flush() {}
+
+// Written reports whether any streaming bytes have been buffered. See
+// claudeResponseWriter.Written for why this override is needed.
+func (b *claudeStreamBuffer) Written() bool {
+	return b.body.Len() > 0
+}
 
 // RelayAnthropic handles /anthropic/v1/messages and /v1/messages endpoints.
 // It converts Claude format to OpenAI, relays through the standard pipeline
@@ -159,7 +174,7 @@ func RelayAnthropic(c *gin.Context) {
 	defer monitor.DecrConcurrency(channelId, originalModel)
 
 	startTime := time.Now()
-	bizErr := relayHelper(c, relaymode.ChatCompletions)
+	bizErr := relayWithSameChannelRetry(c, relaymode.ChatCompletions)
 	latencyMs := time.Since(startTime).Milliseconds()
 	if bizErr != nil {
 		go processChannelRelayError(ctx, userId, channelId, channelName, *bizErr)
@@ -210,7 +225,7 @@ func RelayAnthropic(c *gin.Context) {
 
 			// Track concurrency for retry channel
 			monitor.IncrConcurrency(channel.Id, originalModel)
-			bizErr = relayHelper(c, relaymode.ChatCompletions)
+			bizErr = relayWithSameChannelRetry(c, relaymode.ChatCompletions)
 			monitor.DecrConcurrency(channel.Id, originalModel)
 			if bizErr == nil {
 				// Record new affinity mapping for the successful retry channel

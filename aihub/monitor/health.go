@@ -613,7 +613,10 @@ func FindHealthyChannel(channels []*model.Channel, excludeChannelId int) *model.
 
 // ShouldFailover determines if a request should be failed over based on
 // the health status of the channel that was supposed to handle it.
+// Both unhealthy (consecutive failures) and degraded (rate-limited) channels
+// should be skipped so that new requests don't waste upstream calls on a
+// channel that is known to be under pressure.
 func ShouldFailover(channelId int) bool {
 	status := GetChannelHealthStatus(channelId)
-	return status == HealthStatusUnhealthy
+	return status == HealthStatusUnhealthy || status == HealthStatusDegraded
 }

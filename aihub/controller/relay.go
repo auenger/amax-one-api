@@ -99,6 +99,19 @@ func relayWithSameChannelRetry(c *gin.Context, relayMode int) *model.ErrorWithSt
 	if !shouldSameChannelRetry(bizErr.StatusCode) {
 		return bizErr
 	}
+	// Hard rate limit short-circuit: some 429s come from minute-level (or longer)
+	// upstream windows where retrying the SAME channel 1-4s later is guaranteed
+	// to fail and only amplifies upstream pressure (1 client request → 4 upstream
+	// requests inside the same window). For these, skip same-channel backoff and
+	// let the outer Relay loop fail over to a different channel instead.
+	//
+	// Examples covered: GLM 1302 (per-minute RPM hard limit), GLM 1308 (quota
+	// window exhausted), Anthropic-format rate_limit_error (long-window).
+	if isHardRateLimit(&bizErr.Error) {
+		logger.Infof(ctx, "same-channel backoff: channel #%d hard rate limit (code=%v type=%s), skip backoff, defer to cross-channel failover",
+			c.GetInt(ctxkey.ChannelId), bizErr.Error.Code, bizErr.Error.Type)
+		return bizErr
+	}
 
 	channelId := c.GetInt(ctxkey.ChannelId)
 	times := config.RetryBackoffTimes
@@ -415,13 +428,50 @@ func processChannelRelayError(ctx context.Context, userId int, channelId int, ch
 
 // isQuotaExhaustedRateLimit detects whether a 429 error indicates quota exhaustion
 // (long-window limit) vs. a transient per-second/per-minute rate limit.
+// isHardRateLimit reports whether a 429 represents an upstream window/quota
+// hard limit where retrying the SAME channel within seconds is guaranteed to
+// fail (and only worsens the limit). Used by relayWithSameChannelRetry to
+// short-circuit useless backoff and defer to cross-channel failover.
+//
+// This is intentionally a SUPERSET of isQuotaExhaustedRateLimit:
+//   - 1302 is NOT quota-exhausted (the window passes in ~1 minute) but IS
+//     useless to retry within the same window — so it returns true here.
+//   - 1308 is quota-exhausted (long window) — true here AND in isQuotaExhausted.
+//   - Generic Anthropic-format rate_limit_error — true in both.
+func isHardRateLimit(err *model.Error) bool {
+	codeStr := fmt.Sprint(err.Code)
+	// GLM-specific codes are authoritative regardless of how the error body
+	// was wrapped (OpenAI vs Anthropic format).
+	if codeStr == "1302" || codeStr == "1308" {
+		return true
+	}
+	// Anthropic-format rate_limit_error type means the upstream is enforcing a
+	// real window limit (e.g. tokens/minute), not a transient blip.
+	if err.Type == "rate_limit_error" {
+		return true
+	}
+	// Generic exhaustion keywords from Chinese upstream error messages.
+	msg := err.Message
+	if strings.Contains(msg, "使用上限") || strings.Contains(msg, "100%") {
+		return true
+	}
+	return false
+}
+
 func isQuotaExhaustedRateLimit(err *model.Error) bool {
 	msg := err.Message
 	codeStr := fmt.Sprint(err.Code)
 
-	// GLM-specific code 1308 = quota window exhausted
+	// GLM-specific codes are authoritative when present. GLM emits them even when
+	// the error body is wrapped in Anthropic format (type=rate_limit_error), so the
+	// code must be checked before the type-based heuristic below.
+	//   1308 = quota window exhausted (long-window) → treat as exhausted
+	//   1302 = transient per-second/per-minute rate limit → NOT exhausted
 	if codeStr == "1308" {
 		return true
+	}
+	if codeStr == "1302" {
+		return false
 	}
 	// Anthropic-format rate_limit_error type indicates quota exhaustion
 	if err.Type == "rate_limit_error" {
