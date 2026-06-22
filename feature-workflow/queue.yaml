@@ -1,6 +1,16 @@
 meta:
-  last_updated: '2026-06-17'
-active: []
+  last_updated: '2026-06-22'
+active:
+- id: feat-same-channel-retry
+  name: 同渠道退避重试（Claude Code 风格叠加）
+  priority: 75
+  size: M
+  depends_on: []
+  added: '2026-06-22'
+  value_points: 3
+  branch: feature/same-channel-retry
+  worktree: ../aihub-same-channel-retry
+  started: '2026-06-22'
 pending:
 - id: feat-glm-time-downgrade
   name: GLM 渠道定时降级

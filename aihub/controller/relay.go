@@ -12,6 +12,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/yzw/aihub/common"
+	"github.com/yzw/aihub/common/backoff"
 	"github.com/yzw/aihub/common/config"
 	"github.com/yzw/aihub/common/ctxkey"
 	"github.com/yzw/aihub/common/helper"
@@ -44,6 +45,119 @@ func relayHelper(c *gin.Context, relayMode int) *model.ErrorWithStatusCode {
 		err = controller.RelayTextHelper(c)
 	}
 	return err
+}
+
+// shouldSameChannelRetry reports whether an error is "transient upstream
+// pressure that may recover if we just wait" — worth retrying on the SAME
+// channel with backoff instead of immediately failing over to a new one.
+//
+// 429 (rate limit) is the primary case: the limit window will pass. Timeouts
+// (408/503/504) are also transient. Persistent 5xx (500/502...) and other 4xx
+// fall through to the existing channel-failover behavior (shouldRetry) instead.
+func shouldSameChannelRetry(statusCode int) bool {
+	switch statusCode {
+	case http.StatusTooManyRequests: // 429
+		return true
+	case http.StatusRequestTimeout: // 408
+		return true
+	case http.StatusServiceUnavailable: // 503
+		return true
+	case http.StatusGatewayTimeout: // 504
+		return true
+	}
+	return false
+}
+
+// relayWithSameChannelRetry runs relayHelper on the currently-selected channel
+// and, on a transient retryable error (429/timeout), retries on the SAME
+// channel with exponential backoff + jitter before giving up.
+//
+// Two-tier retry: this is the "same-channel backoff" tier. When it exhausts,
+// the caller (Relay) falls over to the existing RETRY_TIMES channel-failover
+// loop, which picks a different channel and runs this same-channel backoff
+// again on the new channel.
+//
+// Guards:
+//   - Streaming boundary: once the response body has started being written
+//     (c.Writer.Written()), retry is impossible — return the last error.
+//   - Client disconnect: backoff sleep is cancelable via request context.
+//   - Total budget: cumulative backoff wait is capped by RetryBackoffTotalLimit.
+func relayWithSameChannelRetry(c *gin.Context, relayMode int) *model.ErrorWithStatusCode {
+	ctx := c.Request.Context()
+	bizErr := relayHelper(c, relayMode)
+	if bizErr == nil {
+		return nil
+	}
+	// Streaming boundary: if the adaptor already started writing the response
+	// body (e.g. an SSE stream that broke mid-way), retry is impossible.
+	if c.Writer.Written() {
+		return bizErr
+	}
+	if !config.RetryBackoffEnabled {
+		return bizErr
+	}
+	if !shouldSameChannelRetry(bizErr.StatusCode) {
+		return bizErr
+	}
+
+	channelId := c.GetInt(ctxkey.ChannelId)
+	times := config.RetryBackoffTimes
+	if times < 0 {
+		times = 0
+	}
+	budget := time.Duration(config.RetryBackoffTotalLimit) * time.Second
+	backoffStart := time.Now()
+
+	for attempt := 1; attempt <= times; attempt++ {
+		// Total-budget guard (Scenario 8): stop once the same-channel backoff
+		// budget is exhausted, so a request never blocks indefinitely.
+		if budget > 0 && time.Since(backoffStart) >= budget {
+			logger.Infof(ctx, "same-channel backoff: channel #%d budget %v exhausted after %d attempt(s), stop",
+				channelId, budget, attempt-1)
+			break
+		}
+		delay := backoff.Delay(attempt, config.RetryBackoffBaseDelay, config.RetryBackoffMaxDelay, config.RetryBackoffJitter)
+		// Clamp the final delay to the remaining budget so we never overshoot.
+		if budget > 0 {
+			remaining := budget - time.Since(backoffStart)
+			if delay > remaining {
+				delay = remaining
+			}
+			if delay <= 0 {
+				break
+			}
+		}
+		logger.Infof(ctx, "same-channel backoff: channel #%d retry %d/%d after %v (last status=%d: %s)",
+			channelId, attempt, times, delay, bizErr.StatusCode, bizErr.Error.Message)
+		// Cancelable sleep: abort immediately on client disconnect.
+		select {
+		case <-ctx.Done():
+			logger.Infof(ctx, "same-channel backoff: client disconnected on channel #%d, abort", channelId)
+			return bizErr
+		case <-time.After(delay):
+		}
+		// Reset request body for re-send (consumed by the previous relayHelper).
+		requestBody, _ := common.GetRequestBody(c)
+		c.Request.Body = io.NopCloser(bytes.NewBuffer(requestBody))
+		bizErr = relayHelper(c, relayMode)
+		if bizErr == nil {
+			logger.Infof(ctx, "same-channel backoff: channel #%d succeeded on attempt %d/%d",
+				channelId, attempt, times)
+			return nil
+		}
+		// If the body has started writing, no further retry is possible.
+		if c.Writer.Written() {
+			logger.Infof(ctx, "same-channel backoff: channel #%d response started writing, stop retrying", channelId)
+			break
+		}
+		// If the new error is no longer same-channel-retryable, stop backoff.
+		if !shouldSameChannelRetry(bizErr.StatusCode) {
+			logger.Infof(ctx, "same-channel backoff: channel #%d error changed to status=%d, stop backoff",
+				channelId, bizErr.StatusCode)
+			break
+		}
+	}
+	return bizErr
 }
 
 // recordTiming captures t_response and asynchronously writes the full timing record.
@@ -146,9 +260,9 @@ func Relay(c *gin.Context) {
 	ctx := c.Request.Context()
 	relayMode := relaymode.GetByPath(c.Request.URL.Path)
 	if config.DebugEnabled {
-			requestBody, _ := common.GetRequestBody(c)
-			logger.Debugf(ctx, "request body: %s", string(requestBody))
-		}
+		requestBody, _ := common.GetRequestBody(c)
+		logger.Debugf(ctx, "request body: %s", string(requestBody))
+	}
 	channelId := c.GetInt(ctxkey.ChannelId)
 	userId := c.GetInt(ctxkey.Id)
 	originalModel := c.GetString(ctxkey.OriginalModel)
@@ -158,7 +272,7 @@ func Relay(c *gin.Context) {
 	defer monitor.DecrConcurrency(channelId, originalModel)
 
 	startTime := time.Now()
-	bizErr := relayHelper(c, relayMode)
+	bizErr := relayWithSameChannelRetry(c, relayMode)
 	latencyMs := time.Since(startTime).Milliseconds()
 	// Record timing for every relay attempt
 	recordTiming(c)
@@ -204,11 +318,18 @@ func Relay(c *gin.Context) {
 			}
 		}
 		c.Set(ctxkey.RequestModel, retryRequestModel)
+		// Streaming boundary: once the response body started writing (e.g. a
+		// mid-stream upstream break), failover to another channel is impossible
+		// — bail out with the last error rather than corrupting the response.
+		if c.Writer.Written() {
+			logger.Infof(ctx, "relay: response body already written, cannot failover to channel #%d", channel.Id)
+			break
+		}
 		requestBody, err := common.GetRequestBody(c)
 		c.Request.Body = io.NopCloser(bytes.NewBuffer(requestBody))
 		// Track concurrency for retry channel
 		monitor.IncrConcurrency(channel.Id, originalModel)
-		bizErr = relayHelper(c, relayMode)
+		bizErr = relayWithSameChannelRetry(c, relayMode)
 		monitor.DecrConcurrency(channel.Id, originalModel)
 		if bizErr == nil {
 			// Record new affinity mapping for the successful retry channel

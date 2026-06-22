@@ -100,6 +100,24 @@ var PreConsumedQuota int64 = 500
 var ApproximateTokenEnabled = false
 var RetryTimes = 0
 
+// Same-channel backoff retry (Claude Code style).
+//
+// When the hit channel returns a transient/retryable error (429 rate limit,
+// timeout, instantaneous network blip), instead of immediately failing over to
+// a different channel we first retry on the SAME channel with exponential
+// backoff + jitter. Only after the same-channel backoff budget is exhausted do
+// we fall over to the existing RETRY_TIMES channel-failover loop, forming a
+// two-tier "same-channel backoff N → switch channel → new-channel backoff"
+// retry stack that maximizes per-request success against upstream jitter.
+//
+// Delays are in seconds. Jitter is a fraction in [0,1].
+var RetryBackoffEnabled = true
+var RetryBackoffTimes = 3        // max same-channel backoff retries on one channel
+var RetryBackoffBaseDelay = 1    // initial backoff delay (seconds)
+var RetryBackoffMaxDelay = 30    // cap on a single backoff delay (seconds)
+var RetryBackoffJitter = 0.3     // +/- jitter fraction (0-1)
+var RetryBackoffTotalLimit = 120 // total same-channel backoff budget per request (seconds)
+
 var RootUserEmail = ""
 
 var IsMasterNode = os.Getenv("NODE_TYPE") != "slave"
