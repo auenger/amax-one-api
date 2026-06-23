@@ -186,6 +186,14 @@ func RelayAnthropic(c *gin.Context) {
 			logger.Errorf(ctx, "relay error, status %d, won't retry", bizErr.StatusCode)
 			retryTimes = 0
 		}
+		// Hard rate limits warrant cross-channel failover even when RetryTimes=0,
+		// since each channel has an independent upstream quota. See relay.go for
+		// the full rationale.
+		if retryTimes == 0 && isHardRateLimit(&bizErr.Error) {
+			retryTimes = 3
+			logger.Infof(ctx, "hard rate limit on channel #%d (code=%v), forcing cross-channel failover (3 attempts, RetryTimes=0)",
+				channelId, bizErr.Error.Code)
+		}
 
 		lastFailedChannelId := channelId
 		for i := retryTimes; i > 0; i-- {

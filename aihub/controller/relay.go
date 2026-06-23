@@ -307,6 +307,18 @@ func Relay(c *gin.Context) {
 		logger.Errorf(ctx, "relay error happen, status code is %d, won't retry in this case", bizErr.StatusCode)
 		retryTimes = 0
 	}
+	// Hard rate limits (GLM 1302/1308, Anthropic rate_limit_error) represent a
+	// per-channel upstream window limit. Each channel has an INDEPENDENT upstream
+	// quota, so failing over to another channel is the correct response — even
+	// when the operator hasn't configured RetryTimes. Without this, a single
+	// rate-limited channel returns 429 to the client while healthy alternatives
+	// sit idle. Force enough attempts to cover a small channel pool; the loop's
+	// ShouldFailover/lastFailedChannelId skips avoid retrying the bad channel.
+	if retryTimes == 0 && isHardRateLimit(&bizErr.Error) {
+		retryTimes = 3
+		logger.Infof(ctx, "hard rate limit on channel #%d (code=%v), forcing cross-channel failover (3 attempts, RetryTimes=0)",
+			channelId, bizErr.Error.Code)
+	}
 	for i := retryTimes; i > 0; i-- {
 		channel, err := dbmodel.CacheGetRandomSatisfiedChannel(group, originalModel, i != retryTimes)
 		if err != nil {
