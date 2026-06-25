@@ -35,31 +35,10 @@ func (a *Adaptor) SetupRequestHeader(c *gin.Context, req *http.Request, meta *me
 	}
 	req.Header.Set("anthropic-version", anthropicVersion)
 
-	// Forward all client-supplied fingerprint headers so the upstream sees
-	// the real Claude Code SDK fingerprint, not a Go-proxy fingerprint.
-	//
-	// Background: without this, upstreams that distinguish "real CC client"
-	// vs "proxy traffic" (verified against open.bigmodel.cn during peak hours)
-	// single us out with 1302 rate-limit errors even when the account has
-	// plenty of RPM/TPM headroom — direct-connect from the same client works
-	// fine. Forwarding the SDK's own fingerprint headers makes the proxied
-	// request indistinguishable from a direct one.
-	//
-	// Forwarded:
-	//   - anthropic-beta            (prompt-caching, thinking, claude-code-*, etc.)
-	//   - User-Agent                (claude-cli/x.y.z, anthropic-sdk-typescript/...)
-	//   - x-stainless-*             (SDK-emitted os/arch/lang/runtime/version)
-	//   - x-app, x-client-*         (occasionally used by CC variants)
-	for name, values := range c.Request.Header {
-		lower := strings.ToLower(name)
-		if lower == "anthropic-beta" ||
-			lower == "user-agent" ||
-			strings.HasPrefix(lower, "x-stainless-") ||
-			strings.HasPrefix(lower, "x-client-") ||
-			lower == "x-app" {
-			req.Header[name] = append([]string(nil), values...)
-		}
-	}
+	// Forward the client SDK fingerprint (User-Agent, x-stainless-*, anthropic-beta,
+	// ...) so the upstream sees a real client instead of a Go proxy. See
+	// adaptor.ForwardClientFingerprint for the full rationale.
+	adaptor.ForwardClientFingerprint(c, req)
 
 	// Model-specific beta merge: only apply when the client didn't supply its
 	// own anthropic-beta (otherwise we'd overwrite the real CC fingerprint).

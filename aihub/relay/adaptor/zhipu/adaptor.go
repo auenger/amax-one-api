@@ -53,6 +53,17 @@ func (a *Adaptor) SetupRequestHeader(c *gin.Context, req *http.Request, meta *me
 	adaptor.SetupCommonRequestHeader(c, req, meta)
 	token := GetToken(meta.APIKey)
 	req.Header.Set("Authorization", token)
+
+	// Forward the client SDK fingerprint (User-Agent, x-stainless-*, ...) so
+	// open.bigmodel.cn sees a real client instead of "Go-http-client/1.1"
+	// (which net/http injects by default). Without this, Zhipu's risk control
+	// flags proxied traffic and returns 1302 rate-limit even when the account
+	// has headroom — this is the root cause of glm-5.2 being rate-limited only
+	// when routed through us. The CC fingerprint headers are preserved on
+	// c.Request.Header by RelayAnthropic (it only rewrites path/body), so
+	// Claude-Code-via-Anthropic-entrypoint requests reach here intact.
+	// No-op when the client supplied none of these headers.
+	adaptor.ForwardClientFingerprint(c, req)
 	return nil
 }
 

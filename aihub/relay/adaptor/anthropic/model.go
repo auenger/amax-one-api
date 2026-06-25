@@ -57,8 +57,19 @@ type Request struct {
 }
 
 type Usage struct {
-	InputTokens  int `json:"input_tokens"`
-	OutputTokens int `json:"output_tokens"`
+	InputTokens              int `json:"input_tokens"`
+	OutputTokens             int `json:"output_tokens"`
+	CacheCreationInputTokens int `json:"cache_creation_input_tokens"`
+	CacheReadInputTokens     int `json:"cache_read_input_tokens"`
+}
+
+// TotalInputTokens returns the full billed input token count, including
+// prompt-caching tokens. Anthropic splits cached input into
+// cache_creation_input_tokens and cache_read_input_tokens, separate from the
+// non-cached input_tokens — Claude Code relies heavily on caching, so most of
+// the prompt tokens live in those fields and must be counted for billing.
+func (u Usage) TotalInputTokens() int {
+	return u.InputTokens + u.CacheCreationInputTokens + u.CacheReadInputTokens
 }
 
 type Error struct {

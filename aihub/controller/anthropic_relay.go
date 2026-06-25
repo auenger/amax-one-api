@@ -20,6 +20,8 @@ import (
 	"github.com/yzw/aihub/middleware"
 	dbmodel "github.com/yzw/aihub/model"
 	"github.com/yzw/aihub/monitor"
+	"github.com/yzw/aihub/relay/apitype"
+	"github.com/yzw/aihub/relay/channeltype"
 	"github.com/yzw/aihub/relay/relaymode"
 	"github.com/yzw/aihub/service"
 )
@@ -125,6 +127,18 @@ func RelayAnthropic(c *gin.Context) {
 	}
 	if claudeReq.MaxTokens == 0 {
 		claudeReq.MaxTokens = 4096
+	}
+
+	// Native passthrough for Anthropic-protocol upstreams: forward the original
+	// Claude body verbatim instead of double-converting Claude→OpenAI→Claude.
+	// The double conversion drops cache_control / thinking blocks and flattens
+	// the structured system prompt, which upstreams (notably Zhipu's
+	// anthropic-compatible endpoint) fingerprint as non-native traffic → 1302.
+	// A direct Claude Code connection to the same endpoint works fine, so
+	// byte-identical forwarding is the fix. See relayAnthropicNative.
+	if channeltype.ToAPIType(c.GetInt(ctxkey.Channel)) == apitype.Anthropic {
+		relayAnthropicNativeOrFallback(c, claudeReq)
+		return
 	}
 
 	// 3. Convert Claude → OpenAI format
