@@ -11,6 +11,7 @@ const Log = Loadable(lazy(() => import('views/Log')));
 const TimingLog = Loadable(lazy(() => import('views/TimingLog')));
 const Setting = Loadable(lazy(() => import('views/Setting')));
 const Token = Loadable(lazy(() => import('views/Token')));
+const WorkBuddy = Loadable(lazy(() => import('views/WorkBuddy')));
 const User = Loadable(lazy(() => import('views/User')));
 const Profile = Loadable(lazy(() => import('views/Profile')));
 const ModelMarket = Loadable(lazy(() => import('views/ModelMarket')));
@@ -61,6 +62,10 @@ const MainRoutes = {
     {
       path: 'token',
       element: <Token />
+    },
+    {
+      path: 'workbuddy',
+      element: <WorkBuddy />
     },
     {
       path: 'user',
