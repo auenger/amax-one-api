@@ -18,6 +18,8 @@ import {
   IconPlugConnected
 } from '@tabler/icons-react';
 
+import WorkBuddyLogo from 'ui-component/WorkBuddyLogo';
+
 // constant
 const icons = { IconDashboard, IconSitemap, IconArticle, IconCoin, IconAdjustments, IconKey, IconGardenCart, IconUser, IconUserScan, IconSparkles, IconChartBar, IconClock, IconArrowDown, IconDownload, IconBook, IconPlugConnected };
 
@@ -113,6 +115,14 @@ const panel = {
       type: 'item',
       url: '/panel/token',
       icon: icons.IconKey,
+      breadcrumbs: false
+    },
+    {
+      id: 'workbuddy',
+      title: 'WorkBuddy',
+      type: 'item',
+      url: '/panel/workbuddy',
+      icon: WorkBuddyLogo,
       breadcrumbs: false
     },
     {
