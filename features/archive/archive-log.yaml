@@ -1,8 +1,34 @@
 meta:
-  last_updated: '2026-06-22'
+  last_updated: '2026-07-15'
   version: 1
-  total_completed: 62
+  total_completed: 63
 records:
+  - id: feat-workbuddy-page
+    name: WorkBuddy 兼容配置页
+    completed: '2026-07-15'
+    tag: feat-workbuddy-page-20260715
+    merge_commit: f3da7b2
+    merged_to: main
+    branch_deleted: true
+    branch_name: feature/workbuddy-page
+    worktree_deleted: true
+    worktree_path: ../aihub-workbuddy-page
+    keywords: [workbuddy, 模型配置, models.json, 脚本, 令牌, 导入, 桌面客户端, macos, bash, windows, powershell, 去重, window-location-origin]
+    category: frontend
+    value_points: 1
+    related_features: [feat-ccswitch-import]
+    conflicts:
+      had_conflict: false
+      conflict_files: []
+    verification:
+      status: passed
+      scenarios_total: 5
+      scenarios_passed: 5
+    stats:
+      started: '2026-07-15'
+      duration: same-day
+      commits: 1
+      files_changed: 5
   - id: feat-same-channel-retry
     name: 同渠道退避重试（Claude Code 风格叠加）
     completed: '2026-06-22'

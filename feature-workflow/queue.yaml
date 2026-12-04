@@ -1,5 +1,5 @@
 meta:
-  last_updated: '2026-06-22'
+  last_updated: '2026-07-15'
 active: []
 pending:
 - id: feat-glm-time-downgrade
@@ -44,6 +44,15 @@ pending:
   value_points: 2
 blocked: []
 completed:
+- id: feat-workbuddy-page
+  name: WorkBuddy 兼容配置页
+  priority: 60
+  size: M
+  depends_on: []
+  added: '2026-07-15'
+  completed_at: '2026-07-15'
+  archive_path: features/archive/done-feat-workbuddy-page-20260715
+  value_points: 1
 - id: feat-same-channel-retry
   name: 同渠道退避重试（Claude Code 风格叠加）
   priority: 75
