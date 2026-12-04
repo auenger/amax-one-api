@@ -93,6 +93,10 @@ func TokenAuth() func(c *gin.Context) {
 		ctx := c.Request.Context()
 		key := c.Request.Header.Get("Authorization")
 		key = strings.TrimPrefix(key, "Bearer ")
+		if key == "" {
+			// 兼容 Anthropic 官方协议：Claude Code / ZCode 等原生客户端用 x-api-key 传 token
+			key = c.Request.Header.Get("x-api-key")
+		}
 		key = strings.TrimPrefix(key, "sk-")
 		parts := strings.Split(key, "-")
 		key = parts[0]

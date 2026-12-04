@@ -1,0 +1,24 @@
+version: "3.8"
+
+services:
+  vision-mcp:
+    image: vision-mcp:latest
+    container_name: vision-mcp
+    ports:
+      - "8088:8088"
+    environment:
+      # 上游协议: "openai" 或 "anthropic"
+      - VISION_MCP_UPSTREAM_PROTOCOL=${VISION_MCP_UPSTREAM_PROTOCOL:-openai}
+      # OpenAI 兼容 base URL
+      - VISION_MCP_UPSTREAM_BASE_URL=${VISION_MCP_UPSTREAM_BASE_URL:-https://open.bigmodel.cn/api/paas/v4}
+      # 多模态模型名
+      - VISION_MCP_UPSTREAM_MODEL=${VISION_MCP_UPSTREAM_MODEL:-glm-4v-plus}
+      # API Key（必填）
+      - VISION_MCP_UPSTREAM_API_KEY=${VISION_MCP_UPSTREAM_API_KEY:?请设置 VISION_MCP_UPSTREAM_API_KEY}
+      # MCP 工具名
+      - VISION_MCP_TOOL_NAME=${VISION_MCP_TOOL_NAME:-vision_analyze}
+      # 系统提示词（可选）
+      - VISION_MCP_TOOL_SYSTEM_PROMPT=${VISION_MCP_TOOL_SYSTEM_PROMPT:-}
+      # 最大输出 Tokens
+      - VISION_MCP_TOOL_MAX_TOKENS=${VISION_MCP_TOOL_MAX_TOKENS:-1024}
+    restart: unless-stopped

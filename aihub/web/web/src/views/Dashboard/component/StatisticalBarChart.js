@@ -126,7 +126,7 @@ const chartData = {
     legend: {
       show: true,
       fontSize: '13px',
-      fontFamily: `'Inter', sans-serif`,
+      fontFamily: `system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif`,
       position: 'bottom',
       offsetX: 20,
       labels: {

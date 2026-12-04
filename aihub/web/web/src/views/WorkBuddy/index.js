@@ -9,6 +9,7 @@ import {
   Button,
   Alert,
   Chip,
+  Autocomplete,
   Table,
   TableBody,
   TableCell,
@@ -71,6 +72,7 @@ const CodeBlock = ({ children }) => (
 
 export default function WorkBuddy() {
   const [tokens, setTokens] = useState([]);
+  const [modelOptions, setModelOptions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [tokenKey, setTokenKey] = useState('');
   const [modelName, setModelName] = useState(DEFAULT_MODEL);
@@ -79,12 +81,21 @@ export default function WorkBuddy() {
   useEffect(() => {
     const load = async () => {
       try {
-        const res = await API.get('/api/token/?p=0');
-        const { success, message, data } = res.data;
-        if (success) {
-          setTokens(Array.isArray(data) ? data : []);
-        } else {
-          showError(message);
+        // 并行加载令牌列表与当前用户渠道可用模型（用于模型名下拉）
+        const [tokenRes, modelsRes] = await Promise.allSettled([API.get('/api/token/?p=0'), API.get('/api/user/available_models')]);
+        if (tokenRes.status === 'fulfilled') {
+          const { success, message, data } = tokenRes.value.data;
+          if (success) {
+            setTokens(Array.isArray(data) ? data : []);
+          } else {
+            showError(message);
+          }
+        }
+        if (modelsRes.status === 'fulfilled') {
+          const { success, data } = modelsRes.value.data;
+          if (success && Array.isArray(data)) {
+            setModelOptions(data);
+          }
         }
       } catch (e) {
         showError(e);
@@ -105,6 +116,19 @@ export default function WorkBuddy() {
 
   // 未选令牌 / 模型名为空时禁用下载与复制
   const ready = !!tokenKey && !!modelName.trim();
+
+  // 模块 2：复制时附带配置文件位置说明（mac/Win 路径 + JSON）
+  const copyWithDesc = () => {
+    if (!ready) return;
+    const text = `配置文件位置：
+macOS：~/.workbuddy/models.json
+Windows：%USERPROFILE%\\.workbuddy\\models.json
+
+该文件是一个 JSON 数组，每个元素描述一个自定义模型。请将以下配置添加到数组中：
+
+${configJson}`;
+    copy(text, '配置');
+  };
 
   const scriptCards = [
     {
@@ -165,12 +189,15 @@ export default function WorkBuddy() {
               </TextField>
             </Grid>
             <Grid item xs={12} md={6}>
-              <TextField
+              <Autocomplete
                 fullWidth
-                label="模型名"
-                value={modelName}
-                onChange={(e) => setModelName(e.target.value)}
-                helperText="将作为模型的 id 与 name，可自定义为实际模型名"
+                freeSolo
+                options={modelOptions}
+                inputValue={modelName}
+                onInputChange={(event, val) => setModelName(val || '')}
+                renderInput={(params) => (
+                  <TextField {...params} label="模型名" helperText="可从渠道可用模型中选择，或手动输入（将作为 id 与 name）" />
+                )}
               />
             </Grid>
           </Grid>
@@ -250,7 +277,7 @@ export default function WorkBuddy() {
           title="模块 2 · 一键复制配置（半自动）"
           contentSX={{ p: 2.5 }}
           secondary={
-            <Button variant="outlined" startIcon={<IconCopy size={18} />} disabled={!ready} onClick={() => copy(configJson, '配置')}>
+            <Button variant="outlined" startIcon={<IconCopy size={18} />} disabled={!ready} onClick={copyWithDesc}>
               复制配置
             </Button>
           }
